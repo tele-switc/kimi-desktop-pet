@@ -1,0 +1,994 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<title>Kimi 桌宠</title>
+<style>
+  html, body {
+    margin: 0; padding: 0; width: 240px; height: 240px;
+    overflow: hidden; background: transparent;
+    font-family: system-ui, -apple-system, "PingFang SC", "Microsoft YaHei", sans-serif;
+    -webkit-user-select: none; user-select: none;
+  }
+  .shadow {
+    display: none;
+  }
+  .orb {
+    position: absolute; left: 50%; bottom: 24px;
+    width: 150px; height: 150px; margin-left: -75px;
+    cursor: pointer;
+    transform-origin: 50% 90%;
+  }
+  .orb svg {
+    width: 100%; height: 100%; display: block; overflow: visible;
+    filter: drop-shadow(0 0 6px rgba(41,132,252,.20));
+    transition: filter .25s ease;
+  }
+  .orb:hover svg {
+    filter: drop-shadow(0 0 8px rgba(41,132,252,.30));
+  }
+  .squash { width: 100%; height: 100%; transform-origin: 50% 100%; transition: transform .25s ease; }
+  .breathe { animation: breathe 3.4s ease-in-out infinite; }
+  @keyframes breathe { 0%, 100% { transform: scale(1,1); } 50% { transform: scale(1.015,1.035); } }
+
+  .eyes-wrap { transform-box: fill-box; transform-origin: center; transition: transform .09s ease; }
+  .orb.blink .eyes-wrap { transform: scaleY(.08); }
+  .eye-track { will-change: transform; }
+
+  /* 探头模式：贴左边、贴右边、贴顶边，绝不贴底边 */
+  body.mode-peek .shadow { display: none; }
+  body.mode-peek.peek-left .orb {
+    left: 15px; bottom: 35px;
+    transform-origin: 25% 60%;
+    animation: peekLeftBob 3.6s ease-in-out infinite;
+  }
+  @keyframes peekLeftBob {
+    0%, 100% { transform: rotate(18deg) translateX(0); }
+    50%      { transform: rotate(22deg) translateX(6px); }
+  }
+  body.mode-peek.peek-right .orb {
+    left: auto; right: 15px; bottom: 35px;
+    transform-origin: 75% 60%;
+    animation: peekRightBob 3.6s ease-in-out infinite;
+  }
+  @keyframes peekRightBob {
+    0%, 100% { transform: rotate(-18deg) translateX(0); }
+    50%      { transform: rotate(-22deg) translateX(-6px); }
+  }
+  body.mode-peek.peek-top .orb {
+    bottom: auto; top: -15px;
+    transform-origin: 50% 25%;
+    animation: peekTopBob 3.6s ease-in-out infinite;
+  }
+  @keyframes peekTopBob {
+    0%, 100% { transform: translateY(0); }
+    50%      { transform: translateY(6px); }
+  }
+
+  .orb .expr, .orb .sweat, .orb .bang, .orb .acc { display: none; }
+  .orb[data-expr="default"] .expr-default,
+  .orb[data-expr="happy"]   .expr-happy,
+  .orb[data-expr="shock"]   .expr-shock,
+  .orb[data-expr="angry"]   .expr-angry,
+  .orb[data-expr="sleepy"]  .expr-sleepy,
+  .orb[data-expr="love"]    .expr-love,
+  .orb[data-expr="dizzy"]   .expr-dizzy,
+  .orb[data-expr="think"]   .expr-think,
+  .orb[data-expr="focus"]   .expr-focus,
+  .orb[data-expr="search"]  .expr-default,
+  .orb[data-expr="search"]  .acc-search,
+  .orb[data-expr="think"]   .acc-gear,
+  .orb[data-expr="focus"]   .acc-keyboard,
+  .orb[data-expr="sweat"]   .expr-default { display: block; }
+  .orb[data-expr="sweat"] .sweat { display: block; }
+  .orb[data-expr="notice"] .expr-ask,
+  .orb[data-expr="notice"] .bang { display: block; }
+  .orb[data-expr="question"] .expr-ask,
+  .orb[data-expr="question"] .acc-qmark { display: block; }
+  .acc-gear { transform-box: fill-box; transform-origin: center; animation: gearSpin 1.4s linear infinite; }
+  @keyframes gearSpin { to { transform: rotate(360deg); } }
+  .acc-keyboard circle { opacity: .18; animation: keyTap .72s ease-in-out infinite; }
+  .acc-keyboard circle:nth-child(3) { animation-delay: .12s; }
+  .acc-keyboard circle:nth-child(4) { animation-delay: .24s; }
+  .acc-keyboard circle:nth-child(5) { animation-delay: .36s; }
+  .acc-keyboard circle:nth-child(6) { animation-delay: .48s; }
+  .acc-keyboard circle:nth-child(7) { animation-delay: .6s; }
+  @keyframes keyTap { 0%, 100% { opacity: .18; } 50% { opacity: 1; } }
+
+  .hop { animation: hop .42s ease-in-out infinite; }
+  @keyframes hop {
+    0%   { transform: translateY(0)     scale(1.06,.9); }
+    30%  { transform: translateY(-20px) scale(.95,1.1); }
+    55%  { transform: translateY(-28px) scale(1,1); }
+    100% { transform: translateY(0)     scale(1.06,.9); }
+  }
+
+  .poked { animation: poke .5s ease; }
+  @keyframes poke { 0%{transform:scale(1,1);} 30%{transform:scale(1.22,.74);} 60%{transform:scale(.92,1.1);} 100%{transform:scale(1,1);} }
+  .wobble { animation: wobble .7s ease; }
+  @keyframes wobble { 0%{transform:scale(1.2,.8);} 25%{transform:scale(.9,1.12);} 50%{transform:scale(1.07,.94);} 75%{transform:scale(.98,1.03);} 100%{transform:scale(1,1);} }
+
+  .orb.sleeping .breathe { animation: none; }
+  /* 睡觉时保持饱满圆润 Q 弹，轻柔起伏慢呼吸，绝不压扁成饼 */
+  .orb.sleeping .squash {
+    animation: sleepBreathe 4.0s ease-in-out infinite;
+    transform-origin: 50% 100%;
+  }
+  @keyframes sleepBreathe {
+    0%, 100% { transform: scale(1.02, 0.97); }
+    50%      { transform: scale(0.99, 1.01); }
+  }
+
+  .zzz { position: absolute; top: -8px; right: -2px; width: 40px; height: 60px; display: none; pointer-events: none; }
+  /* 睡觉时 zzz 贴在圆润小脑瓜右上侧自然升腾 */
+  .orb.sleeping .zzz { display: block; top: -4px; right: 0px; }
+  .zzz span { position: absolute; font-weight: 800; color: #7ba7e8; opacity: 0; animation: rise 2.2s linear infinite; }
+  .zzz span:nth-child(1) { font-size: 14px; right: 0; top: 26px; }
+  .zzz span:nth-child(2) { font-size: 18px; right: 12px; top: 14px; animation-delay: .7s; }
+  .zzz span:nth-child(3) { font-size: 22px; right: 24px; top: 0; animation-delay: 1.4s; }
+  @keyframes rise {
+    0% { opacity: 0; transform: translate(0, 8px) scale(.6); }
+    20% { opacity: 1; }
+    100% { opacity: 0; transform: translate(8px, -14px) scale(1.15); }
+  }
+
+  .bubble {
+    position: absolute; bottom: 152px; left: 50%; transform: translateX(-50%) scale(0);
+    transform-origin: 50% 100%;
+    transition: transform .18s cubic-bezier(.34,1.56,.64,1); pointer-events: none;
+  }
+  .bubble.show { transform: translateX(-50%) scale(1); }
+  /* 常驻气泡可点击关闭 */
+  .bubble.clickable { pointer-events: auto; cursor: pointer; }
+  /* 气泡主体反向补偿窗口 zoom，任何尺寸下保持固定视觉大小 */
+  /* 气泡主体：反向补偿窗口 zoom，保持固定视觉大小；装不下时收敛，绝不截断 */
+  /* 气泡主体：白底玻璃风（淡蓝描边呼应球色），反向补偿窗口 zoom，装不下时收敛，绝不截断 */
+  .bubble-body {
+    position: relative; background: rgba(255,255,255,.92); color: #1d2b4f; padding: 7px 13px;
+    border-radius: 13px; font-size: 13px; white-space: nowrap; transform-origin: 50% 100%;
+    border: 1.5px solid rgba(25,131,252,.35);
+    box-shadow: 0 3px 10px rgba(25,60,140,.15);
+    backdrop-filter: blur(6px);
+  }
+  .bubble-body::after {
+    content: ""; position: absolute; bottom: -6px; left: 50%; margin-left: -6px;
+    border: 6px solid transparent; border-top-color: rgba(255,255,255,.92); border-bottom: 0;
+  }
+</style>
+</head>
+<body>
+  <div class="shadow"></div>
+  <div class="orb" id="orb" data-expr="default">
+    <div class="squash breathe" id="squash"></div>
+    <div class="zzz" id="zzz"><span>z</span><span>Z</span><span>z</span></div>
+  </div>
+  <div class="bubble" id="bubble"><div class="bubble-body" id="bubbleBody"></div></div>
+<script>
+/* ---------- 浏览器兜底：直接双击 index.html 也能预览（只是不会满屏走） ---------- */
+if (!window.petAPI) {
+  window.petAPI = {
+    step: () => {}, dragStart: () => {}, dragEnd: () => {}, dragTo: () => {}, resize: () => {},
+    openTerminal: () => {}, openSession: () => {}, setIgnoreMouse: () => {},
+    onScale: () => {}, onCursor: () => {}, onMode: () => {}, onAgentState: () => {},
+    onToast: () => {}, onSuperRemind: () => {}, remindSuppress: () => {}
+  };
+}
+
+/* ---------- Kimi 本体（矢量，中心深外围浅，无嘴） ---------- */
+function orbSvg() {
+  return `
+<svg viewBox="0 0 200 200" aria-hidden="true">
+  <defs>
+    <radialGradient id="g1" gradientUnits="userSpaceOnUse" cx="100" cy="110" r="92">
+      <stop offset="0" stop-color="#1983FC"/>
+      <stop offset=".35" stop-color="#2F8DFD"/>
+      <stop offset=".7" stop-color="#55A3FF"/>
+      <stop offset="1" stop-color="#78B6FF"/>
+    </radialGradient>
+  </defs>
+  <ellipse cx="100" cy="112" rx="86" ry="79" fill="url(#g1)"/>
+  <g class="eye-track">
+  <g class="eyes-wrap">
+    <g class="expr expr-default">
+      <rect x="67" y="67" width="20" height="40" rx="10" fill="#ffffff" transform="rotate(9 77 87)"/>
+      <rect x="113" y="67" width="20" height="40" rx="10" fill="#ffffff" transform="rotate(9 123 87)"/>
+    </g>
+    <g class="expr expr-happy">
+      <path d="M64 92 Q77 76 90 92" stroke="#ffffff" stroke-width="9" fill="none" stroke-linecap="round"/>
+      <path d="M110 92 Q123 76 136 92" stroke="#ffffff" stroke-width="9" fill="none" stroke-linecap="round"/>
+    </g>
+    <g class="expr expr-shock">
+      <circle cx="77" cy="88" r="14" fill="#ffffff"/>
+      <circle cx="123" cy="88" r="14" fill="#ffffff"/>
+    </g>
+    <g class="expr expr-angry">
+      <path d="M64 76 L88 86 L64 98" stroke="#ffffff" stroke-width="9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+      <path d="M136 76 L112 86 L136 98" stroke="#ffffff" stroke-width="9" fill="none" stroke-linecap="round" stroke-linejoin="round"/>
+    </g>
+    <g class="expr expr-sleepy">
+      <path d="M64 90 Q77 100 90 90" stroke="#ffffff" stroke-width="8" fill="none" stroke-linecap="round"/>
+      <path d="M110 90 Q123 100 136 90" stroke="#ffffff" stroke-width="8" fill="none" stroke-linecap="round"/>
+    </g>
+    <g class="expr expr-love">
+      <path d="M77 103 C58 88 62 68 77 76 C92 68 96 88 77 103 Z" fill="#ffffff"/>
+      <path d="M123 103 C104 88 108 68 123 76 C138 68 142 88 123 103 Z" fill="#ffffff"/>
+    </g>
+    <g class="expr expr-dizzy">
+      <path d="M66 76 L88 98 M88 76 L66 98" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
+      <path d="M112 76 L134 98 M134 76 L112 98" stroke="#ffffff" stroke-width="8" stroke-linecap="round"/>
+    </g>
+    <g class="expr expr-think">
+      <rect x="67" y="76" width="20" height="26" rx="10" fill="#ffffff"/>
+      <rect x="113" y="76" width="20" height="26" rx="10" fill="#ffffff"/>
+    </g>
+    <g class="expr expr-ask">
+      <rect x="67" y="76" width="20" height="26" rx="10" fill="#ffffff"/>
+      <rect x="113" y="72" width="20" height="30" rx="10" fill="#ffffff"/>
+      <path d="M60 71 Q73 62 87 69" stroke="#ffffff" stroke-width="6.5" fill="none" stroke-linecap="round"/>
+    </g>
+    <g class="expr expr-focus">
+      <rect x="66" y="80" width="22" height="13" rx="6.5" fill="#ffffff" transform="rotate(14 77 86)"/>
+      <rect x="112" y="80" width="22" height="13" rx="6.5" fill="#ffffff" transform="rotate(-14 123 86)"/>
+    </g>
+  </g>
+  </g>
+  <g class="acc acc-search">
+    <circle cx="150" cy="54" r="18" fill="none" stroke="#cfe4ff" stroke-width="7"/>
+    <path d="M162 66 L174 78" stroke="#cfe4ff" stroke-width="7" stroke-linecap="round"/>
+  </g>
+  <g class="acc acc-gear" stroke="#cfe4ff" fill="none">
+    <circle cx="152" cy="58" r="24" stroke-width="14" stroke-dasharray="10.6 8.2"/>
+    <circle cx="152" cy="58" r="7" fill="#cfe4ff" stroke="none"/>
+  </g>
+  <g class="acc acc-keyboard">
+    <rect x="25" y="144" width="150" height="34" rx="8" fill="#cfe4ff"/>
+    <circle cx="48" cy="156" r="3" fill="#1983FC"/>
+    <circle cx="66" cy="156" r="3" fill="#1983FC"/>
+    <circle cx="84" cy="156" r="3" fill="#1983FC"/>
+    <circle cx="102" cy="156" r="3" fill="#1983FC"/>
+    <circle cx="120" cy="156" r="3" fill="#1983FC"/>
+    <circle cx="138" cy="156" r="3" fill="#1983FC"/>
+    <rect x="60" y="166" width="80" height="6" rx="3" fill="#1983FC" opacity=".35"/>
+  </g>
+  <g class="acc acc-qmark" stroke="#ff5252" stroke-width="15" fill="none" stroke-linecap="round">
+    <path d="M128 40 a24 24 0 1 1 36 27 c-8 7 -14 11 -14 21"/>
+    <circle cx="150" cy="116" r="9" fill="#ff5252" stroke="none"/>
+  </g>
+  <path class="bang" d="M150 22 h22 a8 8 0 0 1 8 8 v58 a8 8 0 0 1 -8 8 h-22 a8 8 0 0 1 -8 -8 v-58 a8 8 0 0 1 8 -8 Z M161 116 m-13 0 a13 13 0 1 0 26 0 a13 13 0 1 0 -26 0" fill="#ff5252"/>
+  <path class="sweat" d="M152 52 C162 68 164 76 152 84 C140 76 142 68 152 52 Z" fill="#9fdcff"/>
+</svg>`;
+}
+
+const orb = document.getElementById('orb');
+const squash = document.getElementById('squash');
+const bubble = document.getElementById('bubble');
+const bubbleBody = document.getElementById('bubbleBody');
+squash.innerHTML = orbSvg();
+
+function setExpr(e) { orb.dataset.expr = e; }
+
+/* ---------- 气泡（反向补偿窗口 zoom；装不下时收敛，但字号尽量不低于 12px） ---------- */
+let bubbleTimer = null;
+let curScale = 1;
+function fitBubble() {
+  const w = bubbleBody.offsetWidth, h = bubbleBody.offsetHeight;
+  if (!w || !h) return;
+  // 窗口 CSS 宽恒为 240，气泡底边锚在头顶上方（距顶 88px）：cMax 保证不截断
+  const cMax = Math.min(236 / w, 76 / h);
+  // 视觉字号下限 12px（13*0.923）：塞得下就守住下限，物理上塞不下仍按 cMax 收敛
+  const t = Math.min(1 / curScale, cMax);
+  const t12 = (12 / 13) / curScale;
+  bubbleBody.style.transform = `scale(${Math.min(Math.max(t, t12), cMax)})`;
+}
+petAPI.onScale(s => {
+  curScale = s;
+  fitBubble();
+});
+
+function say(text, ms) {
+  if (bubble.classList.contains('clickable')) return; // 常驻气泡没被点掉前，普通气泡不顶它
+  bubbleBody.textContent = text;
+  fitBubble();
+  clearTimeout(bubbleTimer);
+  bubble.classList.remove('clickable');
+  bubble.classList.add('show');
+  bubbleTimer = setTimeout(() => bubble.classList.remove('show'), ms || 1600);
+}
+
+// 常驻气泡：不自动消失，点一下才关（重要提示用，比如"要输密码哦"）
+function saySticky(text) {
+  bubbleBody.textContent = text;
+  fitBubble();
+  clearTimeout(bubbleTimer);
+  bubble.classList.add('show', 'clickable');
+}
+// 点常驻气泡关闭
+bubble.addEventListener('click', () => bubble.classList.remove('show', 'clickable'));
+
+/* ---------- 状态机：idle / walk / sleep / drag / peek ---------- */
+let state = 'idle';
+/* ---------- 行为模式：auto 自由百变（默认自动切换模式） / stay / kolo / peek / sleep ---------- */
+let mode = 'auto';
+petAPI.onMode(m => {
+  mode = m;
+  if (m === 'peek') {
+    startPeek();
+  } else {
+    if (document.body.classList.contains('mode-peek')) {
+      document.body.className = '';
+      petAPI.undockPeek();
+    }
+    if (m === 'stay' || m === 'sleep') {
+      if (state === 'walk') toIdle();
+      if (m === 'sleep') startSleep();
+    } else if (m === 'kolo') {
+      if (state === 'idle') startWalk();
+    }
+  }
+});
+
+/* ---------- Kimi Code 联动：agent 状态覆盖表情（drag/sleep 时不打扰） ---------- */
+let agentState = null, agentFaceSince = 0, agentQueueTimer = null;
+let agentSessions = []; // 主进程下发的活跃会话清单 [{id, proj, state}]
+let lastDotSig = '';    // 指示点 DOM 的清单签名，没变不重绘
+const agentExprMap = { thinking: 'think', working: 'focus', searching: 'search', permission: 'notice', ask: 'question', done: 'happy', error: 'dizzy' };
+petAPI.onAgentState((p) => {
+  updateSessions(p.sessions || []); // 徽标与完成播报即时更新，不受思考脸排队影响
+  const next = p.state === 'idle' ? null : p.state;
+  const now = Date.now();
+  // 思考脸至少挂 1.2s：思考→调工具常常不足一秒，不兜底就一闪而过
+  if (agentState === 'thinking' && next !== 'thinking' && now - agentFaceSince < 1200) {
+    clearTimeout(agentQueueTimer);
+    agentQueueTimer = setTimeout(() => applyAgentState(next), 1200 - (now - agentFaceSince));
+    return;
+  }
+  applyAgentState(next);
+});
+// 会话清单：新进入 done 的会话点名播报（哪个好了）；脚下指示点数量=开着的窗口数
+// 估算一段文本按 fitBubble 规则渲染后的视觉字号（13px 基准、单行）
+function fitFontPx(text) {
+  const w = text.length * 13 + 26;
+  const cMax = Math.min(236 / w, 68 / 31);
+  return 13 * Math.min(1 / curScale, cMax) * curScale;
+}
+function updateSessions(list) {
+  const prevDone = new Set(agentSessions.filter(x => x.state === 'done').map(x => x.id));
+  for (const x of list) {
+    if (x.state === 'done' && !prevDone.has(x.id)) {
+      // 项目名太长会把字号压过 12px 下限：达不到就降级为「搞定！」，全名去"会话状态"菜单看
+      const proj = x.proj || '那边';
+      const short = proj.length > 10 ? proj.slice(0, 9) + '…' : proj;
+      const full = `「${short}」搞定！`;
+      say(fitFontPx(full) >= 12 ? full : '搞定！', 3000);
+    }
+  }
+  agentSessions = list;
+}
+const agentBubbleText = {
+  thinking: '思考中...',
+  working: '写代码中...',
+  searching: '检索中...',
+  permission: '等你批准哦...',
+  ask: '问你个问题...',
+  error: '遇到问题了...'
+};
+
+function applyAgentState(next) {
+  const was = agentState;
+  agentState = next;
+  if (next && next !== was) {
+    agentFaceSince = Date.now();
+    if (agentBubbleText[next]) {
+      say(agentBubbleText[next], next === 'permission' || next === 'ask' ? 2400 : 1600);
+    }
+  }
+  if (agentState && state === 'sleep') wake(false);      // 来活了叫醒
+  else if (agentState && orb.classList.contains('sleeping')) orb.classList.remove('sleeping'); // 状态/类名兜底同步
+  else if (agentState && state === 'walk') toIdle();     // 开工期间原地上班，不乱跑
+  refreshFace();
+}
+function refreshFace() {
+  // 拖拽/睡觉（含类名残留）优先，agent 表情绝不允许盖上去
+  if (state === 'drag' || state === 'sleep' || orb.classList.contains('sleeping')) return;
+  if (agentState) setExpr(agentExprMap[agentState] || 'default');
+  else setExpr('default');
+}
+let vx = 0, vy = 0; // 游走速度向量
+let walkTX = 0, walkTY = 0; // 本次散步的目的地（屏幕坐标）
+let winCX = 0, winCY = 0, winAreas = null; // 窗口中心与全部显示器工作区（主进程光标轮询顺带发回）
+let stateTimer = null, walkHopRaf = null, walkStopTimer = null, sleepTimer = null, peekTimer = null, hopNextTimer = null;
+let peekEdge = 'left';
+
+function clearTimers() {
+  clearTimeout(stateTimer);
+  clearTimeout(walkStopTimer);
+  clearTimeout(sleepTimer);
+  clearTimeout(peekTimer);
+  clearTimeout(hopNextTimer);
+  if (walkHopRaf) { cancelAnimationFrame(walkHopRaf); walkHopRaf = null; }
+  stateTimer = walkStopTimer = sleepTimer = peekTimer = hopNextTimer = null;
+}
+
+function toIdle() {
+  clearTimers();
+  state = 'idle';
+  orb.classList.remove('sleeping');
+  squash.classList.remove('hop');
+  squash.style.transition = 'transform .25s ease';
+  squash.style.transform = '';
+  orb.style.transform = '';
+  squash.classList.add('breathe');
+  stateTimer = setTimeout(decide, 4000 + Math.random() * 4000);
+}
+
+function decide() {
+  if (state !== 'idle' || reminding) return; // 提醒期间不摸鱼
+  if (agentState) { stateTimer = setTimeout(decide, 3000); return; } // Kimi 开工期间原地上班坚守岗位
+
+  if (mode === 'stay') {
+    stateTimer = setTimeout(decide, 5000 + Math.random() * 5000);
+    return;
+  }
+  if (mode === 'kolo') {
+    startWalk();
+    return;
+  }
+  if (mode === 'peek') {
+    startPeek();
+    return;
+  }
+  if (mode === 'sleep') {
+    startSleep();
+    return;
+  }
+
+  // mode === 'auto'（正常情况下自动随机进入任何模式！）
+  const r = Math.random();
+  if (r < 0.35) {
+    startWalk(); // 35% 自由散步蹦跳
+  } else if (r < 0.60) {
+    startPeek(); // 25% 贴边探头偷看（左/右/顶，绝无底边）
+  } else if (r < 0.80) {
+    startSleep(); // 20% 趴下打个小盹
+  } else {
+    // 20% 原地发呆看鼠标
+    stateTimer = setTimeout(decide, 4000 + Math.random() * 4000);
+  }
+}
+
+// 丝滑无微卡顿的物理正弦蹦跳游走系统
+function startWalk() {
+  clearTimers();
+  state = 'walk';
+  orb.classList.remove('sleeping');
+  squash.classList.remove('breathe');
+  squash.classList.remove('hop');
+  // 必须禁用 CSS transition，防止 requestAnimationFrame 与 CSS 过渡引擎打架产生果冻延迟与抽搐
+  squash.style.transition = 'none';
+
+  const size = 240 * curScale;
+  const areas = (winAreas && winAreas.length) ? winAreas : [{ x: 0, y: 38, width: 1512, height: 876 }];
+  const total = areas.reduce((s, r) => s + r.width * r.height, 0);
+  let pick = Math.random() * total, a = areas[0];
+  for (const r of areas) { pick -= r.width * r.height; if (pick <= 0) { a = r; break; } }
+
+  // 目的地安全区域（四周留白，绝不卡进死角）
+  walkTX = a.x + 60 + Math.random() * (a.width - size - 120);
+  walkTY = a.y + 60 + Math.random() * (a.height - size - 140);
+
+  // 整个散步周期内自主闭环维护连续逻辑坐标，绝不依赖易抖动、易延迟的异步 winCX 轮询！
+  let walkCurX = (winCX || 100) - size / 2;
+  let walkCurY = (winCY || 100) - size / 2;
+
+  const hopDuration = 440; // 单跳时长 (ms)
+  let hopStartTime = 0;
+  let hopStartX = walkCurX;
+  let hopStartY = walkCurY;
+  let hopLastStepX = walkCurX;
+  let hopLastStepY = walkCurY;
+  let hopTargetX = walkCurX;
+  let hopTargetY = walkCurY;
+
+  function nextHop() {
+    if (state !== 'walk') return;
+    const dx = walkTX - walkCurX;
+    const dy = walkTY - walkCurY;
+    const dist = Math.hypot(dx, dy);
+
+    if (dist < 36) {
+      toIdle();
+      return;
+    }
+
+    const hopStep = Math.min(dist, Math.max(36, 48 * curScale));
+    const angle = Math.atan2(dy, dx);
+    hopStartX = walkCurX;
+    hopStartY = walkCurY;
+    hopLastStepX = walkCurX;
+    hopLastStepY = walkCurY;
+    hopTargetX = walkCurX + Math.cos(angle) * hopStep;
+    hopTargetY = walkCurY + Math.sin(angle) * hopStep;
+    hopStartTime = performance.now();
+
+    // 身体朝移动方向轻微前倾（单跳之间保持姿态，绝不抽搐回正）
+    const tilt = (dx > 0 ? 1 : -1) * 7;
+    orb.style.transform = `rotate(${tilt}deg)`;
+
+    hopFrame();
+  }
+
+  function hopFrame() {
+    if (state !== 'walk') return;
+    const now = performance.now();
+    const elapsed = now - hopStartTime;
+    const progress = Math.min(1, elapsed / hopDuration);
+
+    // 真实抛物线高度：自然正弦弧线
+    const arc = Math.sin(progress * Math.PI);
+    const hopY = arc * 20;
+
+    // 起跳蓄力与落地微缓冲，空中拉伸
+    let squashY = 1, squashX = 1;
+    if (progress < 0.14) {
+      const p = progress / 0.14;
+      squashY = 1 - 0.10 * Math.sin(p * Math.PI);
+      squashX = 1 + 0.10 * Math.sin(p * Math.PI);
+    } else if (progress > 0.82) {
+      const p = (progress - 0.82) / 0.18;
+      squashY = 1 - 0.08 * Math.sin(p * Math.PI);
+      squashX = 1 + 0.08 * Math.sin(p * Math.PI);
+    } else {
+      squashY = 1.06; squashX = 0.94;
+    }
+    squash.style.transform = `translateY(${-hopY.toFixed(1)}px) scale(${squashX.toFixed(2)}, ${squashY.toFixed(2)})`;
+
+    // 平滑位移：缓动 step
+    const moveProgress = Math.min(1, Math.max(0, (progress - 0.08) / 0.84));
+    const easedMove = moveProgress * moveProgress * (3 - 2 * moveProgress);
+    const stepCurX = hopStartX + (hopTargetX - hopStartX) * easedMove;
+    const stepCurY = hopStartY + (hopTargetY - hopStartY) * easedMove;
+
+    // 严格增量位移：每次只移动与上一帧之间的物理差值
+    const dX = stepCurX - hopLastStepX;
+    const dY = stepCurY - hopLastStepY;
+    hopLastStepX = stepCurX;
+    hopLastStepY = stepCurY;
+
+    if (Math.abs(dX) > 0.01 || Math.abs(dY) > 0.01) {
+      petAPI.step({
+        dx: dX,
+        dy: dY,
+        tx: walkTX + size / 2,
+        ty: walkTY + size / 2
+      });
+    }
+
+    if (progress < 1) {
+      walkHopRaf = requestAnimationFrame(hopFrame);
+    } else {
+      // 连续闭环推进：更新当前落点坐标为下一次起跳点
+      walkCurX = hopTargetX;
+      walkCurY = hopTargetY;
+      // 落地缓冲平滑落回原位，绝不瞬间粗暴清空样式产生闪现
+      squash.style.transform = 'translateY(0) scale(1, 1)';
+      hopNextTimer = setTimeout(() => {
+        if (state === 'walk') nextHop();
+      }, 70);
+    }
+  }
+
+  nextHop();
+  walkStopTimer = setTimeout(() => toIdle(), 24000);
+}
+
+// 探头模式：贴左边、贴右边、贴顶边，绝不贴底边！
+function startPeek(edge) {
+  clearTimers();
+  state = 'peek';
+  orb.classList.remove('sleeping');
+  squash.classList.remove('hop');
+  squash.style.transform = '';
+  squash.classList.add('breathe');
+
+  const validEdges = ['left', 'right', 'top'];
+  if (!validEdges.includes(edge)) {
+    const size = 240 * curScale;
+    const curX = winCX - size / 2;
+    const curY = winCY - size / 2;
+    const a = (winAreas && winAreas[0]) ? winAreas[0] : { x: 0, y: 38, width: 1920, height: 1040 };
+    const dLeft = Math.abs(curX - a.x);
+    const dRight = Math.abs(curX + size - (a.x + a.width));
+    const dTop = Math.abs(curY - a.y);
+    if (dTop <= dLeft && dTop <= dRight) edge = 'top';
+    else if (dLeft <= dRight) edge = 'left';
+    else edge = 'right';
+  }
+
+  peekEdge = edge;
+  document.body.className = `mode-peek peek-${edge}`;
+  petAPI.dockPeek({ edge });
+
+  // 探头 9 ~ 14 秒后，自动缩回屏幕内进入闲逛或发呆
+  clearTimeout(peekTimer);
+  peekTimer = setTimeout(() => {
+    if (state === 'peek') endPeek();
+  }, 9000 + Math.random() * 5000);
+}
+
+function endPeek() {
+  clearTimeout(peekTimer);
+  document.body.className = '';
+  petAPI.undockPeek();
+  toIdle();
+}
+
+function startSleep() {
+  clearTimers();
+  state = 'sleep';
+  squash.classList.remove('hop');
+  squash.style.transform = '';
+  squash.classList.add('breathe');
+  orb.classList.add('sleeping');
+  setExpr('sleepy');
+  sleepTimer = setTimeout(() => wake(false), 8000 + Math.random() * 6000); // 小睡 8-14 秒
+}
+
+function wake(angry) {
+  if (state !== 'sleep') return;
+  orb.classList.remove('sleeping');
+  toIdle();
+  if (angry) {
+    setExpr('angry');
+    say('……干嘛啦', 1200);
+    setTimeout(() => { if (orb.dataset.expr === 'angry') refreshFace(); }, 1500);
+  } else {
+    // 自然睡醒：开心一下再恢复
+    setExpr('happy');
+    squash.classList.add('wobble');
+    setTimeout(() => squash.classList.remove('wobble'), 720);
+    setTimeout(() => { if (orb.dataset.expr === 'happy') refreshFace(); }, 1600);
+  }
+}
+
+/* ---------- 超强提醒：permission/ask 超时没人理，闪现到光标旁上蹿下跳 ---------- */
+let reminding = false;
+petAPI.onSuperRemind(on => {
+  reminding = on;
+  if (on) {
+    if (state === 'sleep') wake(false);
+    if (state === 'walk') toIdle(); // 正在散步也让道，不然步进和闪现抢窗口
+    orb.classList.remove('sleeping');
+    squash.classList.remove('breathe');
+    squash.classList.add('hop'); // 上蹿下跳
+    say('理理我！', 1600);
+  } else {
+    squash.classList.remove('hop');
+    squash.classList.add('breathe');
+    refreshFace();
+    // 提醒期间 decide 被冻结，结束时若正闲着要重新排上，否则永久待机
+    if (state === 'idle' && !stateTimer) stateTimer = setTimeout(decide, 3000 + Math.random() * 4000);
+  }
+});
+
+/* ---------- 戳 & 拖拽 ---------- */
+const pokeTexts = ['啵！', '呜', '别戳啦', '？', '再戳要漏气了', '嗷呜',
+  'bug 会解决的', '陪着你呢', '摸摸鱼，精神好', '写完没就戳我',
+  '我是 Kimi', '今天也要加油哦', '别忘了喝水', '起来走两步', '早点睡哦'];
+let poking = false;
+function poke() {
+  if (poking) return;
+  if (state === 'sleep') { wake(true); return; }
+  if (state === 'walk') toIdle(); // 散步中也能戳：先拦停再挨戳（不然满屏跑时戳了没反应）
+  if (state !== 'idle') return;
+  poking = true;
+  squash.classList.remove('poked');
+  void squash.offsetWidth;
+  squash.classList.add('poked');
+  // 40% 冒爱心眼（气泡带 💙），35% 吓得瞪眼（互斥）；竞态防护：复位时若表情已被别的状态改掉，不再覆盖
+  const r = Math.random();
+  const love = r < .4;
+  say(pokeTexts[Math.floor(Math.random() * pokeTexts.length)] + (love ? ' 💙' : ''), 750);
+  if (love) {
+    setExpr('love');
+    setTimeout(() => { if (orb.dataset.expr === 'love') refreshFace(); }, 800);
+  } else if (r < .75) {
+    setExpr('shock');
+    setTimeout(() => { if (orb.dataset.expr === 'shock') refreshFace(); }, 650);
+  }
+  setTimeout(() => { squash.classList.remove('poked'); poking = false; }, 520);
+}
+
+let pressing = false, dragging = false;
+let pressX = 0, pressY = 0;
+let lastX = 0, lastY = 0, lastT = 0;
+let dragStartT = 0;
+let lastPointerId = null;
+
+// 动态点击穿透管理：只有鼠标悬停在小球或气泡上时才接收点击，其余大片透明区域直接穿透到底层桌面，绝不阻挡任何软件操作！
+let isMouseIgnored = false;
+function setMouseIgnoreState(ignore) {
+  if (pressing || dragging) ignore = false;
+  if (ignore !== isMouseIgnored) {
+    isMouseIgnored = ignore;
+    if (window.petAPI && petAPI.setIgnoreMouse) petAPI.setIgnoreMouse(ignore);
+  }
+}
+
+// 初始化时让透明区域可穿透点击
+setTimeout(() => setMouseIgnoreState(true), 150);
+
+// 鼠标进入小球本体或气泡，解除穿透，允许交互
+orb.addEventListener('pointerenter', () => setMouseIgnoreState(false));
+bubble.addEventListener('pointerenter', () => setMouseIgnoreState(false));
+
+// 鼠标离开小球且不在拖拽中，恢复透明区域穿透
+orb.addEventListener('pointerleave', () => {
+  if (!pressing && !dragging) setMouseIgnoreState(true);
+});
+bubble.addEventListener('pointerleave', () => {
+  if (!pressing && !dragging) setMouseIgnoreState(true);
+});
+window.addEventListener('pointerleave', () => {
+  if (!pressing && !dragging) setMouseIgnoreState(true);
+});
+
+// 只有在小球本体或气泡上按下才响应，绝不能让整个透明窗口拦截全局点击！
+document.body.addEventListener('pointerdown', e => {
+  if (e.button !== 0) return; // 只响应左键：右键只开菜单
+  // 坚决拦截：必须点击在小球或气泡内部，透明区域绝不捕获鼠标
+  if (!e.target.closest('#orb') && !e.target.closest('#bubble')) return;
+
+  setMouseIgnoreState(false);
+  pressing = true; dragging = false;
+  lastPointerId = e.pointerId;
+  try { orb.setPointerCapture(e.pointerId); } catch {}
+  pressX = e.screenX; pressY = e.screenY;
+  lastX = e.clientX; lastY = e.clientY; lastT = performance.now();
+  petAPI.dragStart();
+});
+
+window.addEventListener('pointermove', e => {
+  // 安全守卫 1：如果检测到物理按键已释放（buttons === 0），但 pressing 仍为 true，说明 pointerup 被系统吞掉了，立即强制释放！
+  if (pressing && e.buttons === 0) {
+    onPointerEnd();
+    return;
+  }
+  if (!pressing) return;
+  if (!dragging && Math.hypot(e.screenX - pressX, e.screenY - pressY) > 5) {
+    dragging = true;
+    dragStartT = performance.now();
+    petAPI.remindSuppress(true); // 拎着的时候不许闪现抢走
+    clearTimers();
+    state = 'drag';
+    orb.classList.remove('sleeping');
+    squash.classList.remove('hop');
+    squash.style.transition = 'transform .08s';
+    setExpr('shock');
+  }
+  if (dragging) {
+    // 拎着超过 3 秒不放：从震惊变流汗
+    if (performance.now() - dragStartT > 3000 && orb.dataset.expr === 'shock') setExpr('sweat');
+    petAPI.dragTo({ dx: e.screenX - pressX, dy: e.screenY - pressY });
+    const now = performance.now();
+    const dt = Math.max(now - lastT, 1);
+    const sp = Math.hypot(e.clientX - lastX, e.clientY - lastY) / dt * 16;
+    const s = Math.min(sp / 30, .3);
+    squash.style.transform = `scale(${1 + s}, ${1 - s * .7})`;
+    lastX = e.clientX; lastY = e.clientY; lastT = now;
+  }
+});
+
+let lastClickTime = 0;
+let lastClickX = 0, lastClickY = 0;
+let singleClickTimer = null;
+
+function handlePetClick(e) {
+  const now = performance.now();
+  const screenX = (e && typeof e.screenX === 'number') ? e.screenX : 0;
+  const screenY = (e && typeof e.screenY === 'number') ? e.screenY : 0;
+  const dt = now - lastClickTime;
+  const dist = Math.hypot(screenX - lastClickX, screenY - lastClickY);
+
+  if (dt > 40 && dt < 480 && dist < 35) {
+    // 确认触发双击！立即清除单击戳一戳定时器，唤醒 Kimi Code
+    clearTimeout(singleClickTimer);
+    singleClickTimer = null;
+    lastClickTime = 0;
+    openKimiTerm();
+  } else {
+    lastClickTime = now;
+    lastClickX = screenX;
+    lastClickY = screenY;
+    clearTimeout(singleClickTimer);
+    singleClickTimer = setTimeout(() => {
+      singleClickTimer = null;
+      poke();
+    }, 280);
+  }
+}
+
+function onPointerEnd(e) {
+  if (lastPointerId !== null) {
+    try { orb.releasePointerCapture(lastPointerId); } catch(err) {}
+    lastPointerId = null;
+  }
+  if (!pressing) return;
+  pressing = false;
+  if (petAPI.dragEnd) petAPI.dragEnd();
+  petAPI.remindSuppress(false); // 松手恢复闪现
+
+  if (dragging) {
+    dragging = false;
+    // 拖拽松手时，检查鼠标是否仍在小球身上；不在才开启点击穿透，在的话保持可点
+    const el = document.elementFromPoint(lastX, lastY);
+    if (!el || (!el.closest('#orb') && !el.closest('#bubble'))) {
+      setMouseIgnoreState(true);
+    }
+    squash.style.transition = '';
+    squash.style.transform = '';
+    squash.classList.add('wobble');
+    setTimeout(() => squash.classList.remove('wobble'), 720);
+    toIdle(); // 先回 idle，refreshFace 才不会被 drag 守卫拦住
+    if (mode === 'peek') {
+      startPeek(); // 探头模式拖拽松手：重新吸附最近的边（左/右/顶，绝无底边）
+    }
+    if (reminding) { squash.classList.remove('breathe'); squash.classList.add('hop'); } // 还在提醒就恢复蹦跶
+    // 松手落地：20% 概率晕一下
+    if (Math.random() < .2) {
+      setExpr('dizzy');
+      setTimeout(() => { if (orb.dataset.expr === 'dizzy') refreshFace(); }, 900);
+    } else {
+      refreshFace();
+    }
+  } else {
+    // 纯点击：双击唤醒桌面端，单击戳一戳互动
+    handlePetClick(e);
+  }
+}
+
+// 7重安全防护网：任何指针中断（释放、取消、失焦、隐藏、丢失捕获）无条件释放指针捕获并复位，杜绝锁死桌面！
+window.addEventListener('pointerup', e => onPointerEnd(e));
+window.addEventListener('pointercancel', e => onPointerEnd(e));
+window.addEventListener('blur', () => onPointerEnd());
+orb.addEventListener('lostpointercapture', () => onPointerEnd());
+window.addEventListener('contextmenu', () => onPointerEnd());
+document.addEventListener('visibilitychange', () => { if (document.hidden) onPointerEnd(); });
+
+/* ---------- 主进程通报（装 Ghostty 进度等）；clear 收掉常驻气泡 ---------- */
+petAPI.onToast(p => {
+  if (p.clear) { bubble.classList.remove('show', 'clickable'); return; }
+  p.sticky ? saySticky(p.text) : say(p.text, 3000);
+});
+orb.addEventListener('dblclick', () => openKimiTerm()); // 原生双击作为双重保险备份
+let lastOpenTermTime = 0;
+function openKimiTerm() {
+  const now = performance.now();
+  if (now - lastOpenTermTime < 800) return; // 800ms 防抖，杜绝重复触发
+  lastOpenTermTime = now;
+  say('唤醒 Kimi Code… 🚀', 1200);
+  petAPI.openTerminal();
+}
+function openSessionTerm(p) { petAPI.openSession(p); }
+
+/* ---------- 滚轮调节大小（拖拽整个窗口都行，但滚轮只认球体：周围辉光/阴影区滚的是下面的内容，别误触） ---------- */
+document.body.addEventListener('wheel', e => {
+  if (!e.target.closest('#orb')) return;
+  e.preventDefault();
+  petAPI.resize({ dy: e.deltaY, ax: e.clientX, ay: e.clientY, vw: window.innerWidth, vh: window.innerHeight });
+}, { passive: false });
+
+/* ---------- 丝滑视线与身体 3D 灵动微倾追踪（按需差值更新，鼠标静止时零重绘开销） ---------- */
+let targetEyeX = 0, targetEyeY = 0;
+let curEyeX = 0, curEyeY = 0;
+let targetBodyTilt = 0, curBodyTilt = 0;
+let targetBodyShiftX = 0, curBodyShiftX = 0;
+
+function eyeTrack() { return squash.querySelector('.eye-track'); }
+
+function animLoop() {
+  const lerpFactor = 0.22;
+  const dEyeX = targetEyeX - curEyeX;
+  const dEyeY = targetEyeY - curEyeY;
+  const dBodyTilt = targetBodyTilt - curBodyTilt;
+  const dBodyShift = targetBodyShiftX - curBodyShiftX;
+
+  // 只有在数值实际变化时才更新计算与 DOM，静态时不做无效的 style 赋值，避免反复触发 DWM 重绘
+  if (Math.abs(dEyeX) > 0.02 || Math.abs(dEyeY) > 0.02) {
+    curEyeX += dEyeX * lerpFactor;
+    curEyeY += dEyeY * lerpFactor;
+    const eyeEl = eyeTrack();
+    if (eyeEl) {
+      eyeEl.style.transform = `translate(${curEyeX.toFixed(2)}px, ${curEyeY.toFixed(2)}px)`;
+    }
+  }
+
+  if (Math.abs(dBodyTilt) > 0.02 || Math.abs(dBodyShift) > 0.02) {
+    curBodyTilt += dBodyTilt * 0.16;
+    curBodyShiftX += dBodyShift * 0.16;
+    if (state === 'idle' && !poking && !orb.classList.contains('sleeping')) {
+      orb.style.transform = `translateX(${curBodyShiftX.toFixed(2)}px) rotate(${curBodyTilt.toFixed(2)}deg)`;
+    }
+  } else if (state !== 'idle' && state !== 'walk' && state !== 'peek' && orb.style.transform) {
+    orb.style.transform = '';
+  }
+
+  requestAnimationFrame(animLoop);
+}
+requestAnimationFrame(animLoop);
+
+petAPI.onCursor(({ x, y, wx, wy, areas }) => {
+  winCX = wx; winCY = wy; winAreas = areas;
+  if (pressing || state === 'sleep' || orb.classList.contains('sleeping')) {
+    targetEyeX = 0; targetEyeY = 0;
+    targetBodyTilt = 0; targetBodyShiftX = 0;
+    return;
+  }
+  const dx = x - wx, dy = y - wy;
+  const d = Math.hypot(dx, dy) || 1;
+  const reach = 240 * curScale;
+  const t = Math.min(d / (reach / 1.6), 1) * 6.5;
+  targetEyeX = (dx / d) * t;
+  targetEyeY = (dy / d) * t;
+
+  const angle = Math.max(-7, Math.min(7, (dx / (reach * 1.4)) * 7));
+  targetBodyTilt = angle;
+  targetBodyShiftX = Math.max(-5, Math.min(5, (dx / (reach * 1.4)) * 5));
+});
+
+// 抚摸互动
+let petStrokeCount = 0;
+let lastPetStrokeTime = 0;
+let lastStrokeX = 0;
+let lastPetReactionTime = 0;
+
+orb.addEventListener('pointermove', e => {
+  if (pressing || state === 'drag') return;
+  const now = performance.now();
+  if (now - lastPetReactionTime < 3500) return;
+
+  if (Math.abs(e.clientX - lastStrokeX) > 10) {
+    if (now - lastPetStrokeTime < 600) {
+      petStrokeCount++;
+      if (petStrokeCount >= 4) {
+        petStrokeCount = 0;
+        lastPetReactionTime = now;
+        triggerPettingReaction();
+      }
+    } else {
+      petStrokeCount = 1;
+    }
+    lastPetStrokeTime = now;
+    lastStrokeX = e.clientX;
+  }
+});
+
+function triggerPettingReaction() {
+  if (state === 'sleep') wake(false);
+  setExpr('happy');
+  squash.classList.remove('wobble');
+  void squash.offsetWidth;
+  squash.classList.add('wobble');
+  const purrTexts = ['舒服~ 💙', '呼噜呼噜~', '好舒服呀~', '嘿嘿~ 🐾', '摸摸头~ 🎵'];
+  say(purrTexts[Math.floor(Math.random() * purrTexts.length)], 1600);
+  setTimeout(() => {
+    if (orb.dataset.expr === 'happy') refreshFace();
+  }, 1800);
+}
+
+/* ---------- 眨眼 ---------- */
+(function blinkLoop() {
+  setTimeout(() => {
+    const e = orb.dataset.expr;
+    if (['default', 'sweat', 'love'].includes(e) && state !== 'drag') {
+      orb.classList.add('blink');
+      setTimeout(() => orb.classList.remove('blink'), 170);
+    }
+    blinkLoop();
+  }, 2600 + Math.random() * 3200);
+})();
+
+/* ---------- 启动 ---------- */
+toIdle();
+</script>
+</body>
+</html>
