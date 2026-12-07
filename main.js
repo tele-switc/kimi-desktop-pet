@@ -216,7 +216,25 @@ function setScale(s, fx = 0.5, fy = 0.5) {
   saveSettings();
 }
 
-// 获取 Kimi Code 桌面端可执行文件路径
+// ============ Kimi 绑定自动检测：根据装的什么决定双击绑定谁 ============
+// 目标：desktop（Kimi 桌面端）/ terminal（Kimi CLI 终端）/ none
+// 性能：全部用同步 fs 检查（毫秒级），不 spawn 任何外部进程，绝不阻塞主进程。
+
+// 在 PATH 里找可执行文件
+function which(name) {
+  const isWin = process.platform === 'win32';
+  const exts = isWin ? ['', '.cmd', '.exe', '.ps1', '.bat'] : [''];
+  const dirs = (process.env.PATH || '').split(path.delimiter).filter(Boolean);
+  for (const d of dirs) {
+    for (const ext of exts) {
+      const p = path.join(d, name + ext);
+      try { if (fs.existsSync(p) && fs.statSync(p).isFile()) return p; } catch {}
+    }
+  }
+  return null;
+}
+
+// 获取 Kimi Code 桌面端路径（同步 fs，快）
 function getKimiDesktopPath() {
   if (process.platform === 'win32') {
     const candidates = [
@@ -224,45 +242,117 @@ function getKimiDesktopPath() {
       path.join(process.env.PROGRAMFILES || 'C:\\Program Files', 'Kimi Code', 'Kimi Code.exe'),
       path.join(process.env['PROGRAMFILES(X86)'] || 'C:\\Program Files (x86)', 'Kimi Code', 'Kimi Code.exe')
     ];
-    for (const p of candidates) {
+    for (const p of candidates) if (fs.existsSync(p)) return p;
+  } else if (process.platform === 'darwin') {
+    for (const p of ['/Applications/Kimi Code.app', path.join(os.homedir(), 'Applications', 'Kimi Code.app')]) {
       if (fs.existsSync(p)) return p;
     }
   }
   return null;
 }
 
-// 唤醒 / 激活 Kimi Code 桌面端（双击唯一动作）
+// 检测 Kimi CLI：PATH 优先
+function findKimiCLI() {
+  const cli = which('kimi');
+  if (cli) return { cmd: cli, via: 'PATH' };
+  const extras = [
+    path.join(os.homedir(), '.local', 'bin', 'kimi'),
+    path.join(os.homedir(), '.kimi-code', 'kimi'),
+    path.join(os.homedir(), 'AppData', 'Roaming', 'npm', 'kimi.cmd')
+  ];
+  for (const p of extras) if (fs.existsSync(p)) return { cmd: p, via: 'local' };
+  return null;
+}
+
+let bindingCache = null;
+function resolveBinding() {
+  const st = loadSettings();
+  const manual = st.binding;
+  const desktop = getKimiDesktopPath();
+  const cli = findKimiCLI();
+  let type;
+  if (manual === 'desktop' || manual === 'terminal') {
+    type = (manual === 'desktop' && desktop) || (manual === 'terminal' && cli) ? manual
+      : (desktop ? 'desktop' : cli ? 'terminal' : 'none');
+  } else {
+    type = desktop ? 'desktop' : cli ? 'terminal' : 'none';
+  }
+  const label = type === 'desktop' ? 'Kimi Code 桌面端'
+    : type === 'terminal' ? 'Kimi Code 终端' : '未检测到 Kimi';
+  bindingCache = {
+    type, label, manual: manual || 'auto',
+    desktop, cli,
+    detail: type === 'desktop' ? desktop : type === 'terminal' ? (cli ? cli.cmd : '') : ''
+  };
+  return bindingCache;
+}
+function detectBinding() { return bindingCache || resolveBinding(); }
+
+function setBinding(b) {
+  fs.writeFileSync(settingsFile(), JSON.stringify({ ...loadSettings(), binding: b }));
+  resolveBinding();
+  if (win) win.webContents.send('pet-binding', { type: bindingCache.type, label: bindingCache.label });
+  toast(`绑定已切换：${bindingCache.label}`, null, false);
+}
+
+// 唤醒 / 激活：按检测结果走桌面端或终端
 function openKimiDesktop() {
-  try {
-    const exe = getKimiDesktopPath();
-    if (exe) {
-      logMsg(`[openKimiDesktop] 激活 Kimi Code 桌面端: ${exe}`);
+  const b = detectBinding();
+  if (b.type === 'desktop') {
+    const exe = b.desktop;
+    logMsg(`[activateKimi] 激活 ${b.label}: ${exe}`);
+    try {
       if (process.platform === 'win32') {
-        // Windows 上用 cmd /c start "" "<exe>" 走系统 Shell 激活通道（已有时带到最前，未开时拉起）
-        execFile('cmd.exe', ['/c', 'start', '', exe], { windowsHide: true }, (err) => {
-          if (err) {
-            logMsg(`[openKimiDesktop] cmd start 提示: ${err.message}`);
-            spawn(exe, [], { detached: true, stdio: 'ignore' }).unref();
-          }
-        });
+        // explorer.exe 走 ShellExecute，比 cmd start 可靠（已开带到最前，未开拉起）
+        spawn('explorer.exe', [exe], { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      } else if (process.platform === 'darwin') {
+        spawn('open', ['-a', exe], { detached: true, stdio: 'ignore' }).unref();
       } else {
         spawn(exe, [], { detached: true, stdio: 'ignore' }).unref();
       }
+      toast(`已在 ${b.label} 中打开`, null, false);
       return true;
-    } else {
-      logMsg('[openKimiDesktop] 未检测到 Kimi Code.exe');
-      toast('未找到 Kimi Code 桌面端路径', null, false);
+    } catch (e) {
+      logMsg(`[activateKimi] 桌面端启动失败: ${e.message}`);
     }
-  } catch (e) {
-    logMsg(`[openKimiDesktop] 打开桌面端失败: ${e.message}`);
+  } else if (b.type === 'terminal') {
+    const cmd = b.cli.cmd;
+    logMsg(`[activateKimi] 启动 ${b.label}: ${cmd} (via ${b.cli.via})`);
+    try {
+      if (process.platform === 'win32') {
+        spawn('cmd', ['/c', 'start', 'Kimi Code', 'cmd', '/k', `""${cmd}"`],
+          { detached: true, stdio: 'ignore', windowsHide: true }).unref();
+      } else if (process.platform === 'darwin') {
+        spawn('open', ['-a', 'Terminal', 'kimi'], { detached: true, stdio: 'ignore' }).unref();
+      } else {
+        spawn(cmd, [], { detached: true, stdio: 'ignore' }).unref();
+      }
+      toast('已在终端启动 Kimi Code', null, false);
+      return true;
+    } catch (e) {
+      logMsg(`[activateKimi] 终端启动失败: ${e.message}`);
+    }
+  } else {
+    toast('没检测到 Kimi Code 桌面端或 CLI', null, false);
   }
   return false;
 }
 
 // 菜单（右键和托盘共用）
 function buildMenu() {
+  const binding = detectBinding();
+  const openLabel = binding.type === 'desktop' ? '🚀 打开 Kimi Code 桌面端'
+    : binding.type === 'terminal' ? '🚀 打开 Kimi Code 终端'
+    : '🚀 打开 Kimi（未检测到）';
   return Menu.buildFromTemplate([
-    { label: '🚀 打开 Kimi Code 桌面端', click: openKimiDesktop },
+    { label: openLabel, click: openKimiDesktop },
+    {
+      label: `绑定目标（当前：${binding.label}）`, submenu: [
+        { label: '🤖 自动检测（推荐）', type: 'radio', checked: binding.manual === 'auto', click: () => setBinding('auto') },
+        { label: `🖥️ Kimi 桌面端${getKimiDesktopPath() ? '' : '（未安装）'}`, type: 'radio', checked: binding.manual === 'desktop', enabled: !!getKimiDesktopPath(), click: () => setBinding('desktop') },
+        { label: `⌨️ Kimi CLI 终端${findKimiCLI() ? '' : '（未安装）'}`, type: 'radio', checked: binding.manual === 'terminal', enabled: !!findKimiCLI(), click: () => setBinding('terminal') }
+      ]
+    },
     {
       label: '行为模式', submenu: [
         { label: '🎲 自由百变 (全自动随机切换所有模式)', type: 'radio', checked: mode === 'auto', click: () => setMode('auto') },
@@ -673,6 +763,9 @@ function createWindow() {
     win.webContents.send('pet-scale', scale);
     // 同理，行为模式也要在启动时通报
     win.webContents.send('set-mode', mode);
+    // 通报当前绑定目标，双击气泡文案据此显示
+    const b = detectBinding();
+    win.webContents.send('pet-binding', { type: b.type, label: b.label });
     reapplyStationary(); // 加载后 macOS 可能重置行为，补一刀（Clawd 的 event-level safety net 思路）
     setTimeout(() => {
       win.webContents.capturePage().then(img => {
@@ -856,10 +949,17 @@ function createWindow() {
     setScale(next, ax / vw, ay / vh);
   });
 
-  // 右键菜单
+  // 右键菜单：渲染层 IPC 为主（透明转发窗下最可靠），主进程原生事件为兜底
+  let petMenuCooldown = 0;
   win.webContents.on('context-menu', (e) => {
-    e.preventDefault();
+    if (petMenuCooldown > Date.now()) return; // 渲染层刚弹过，跳过避免双弹
     buildMenu().popup({ window: win });
+  });
+  ipcMain.on('pet-show-menu', () => {
+    if (win && !win.isDestroyed()) {
+      petMenuCooldown = Date.now() + 400;
+      buildMenu().popup({ window: win });
+    }
   });
 
   // 位置变化持久化（拖拽/走路/钳制都会触发，已防抖）
@@ -1013,7 +1113,8 @@ function createWindow() {
     areas: screen.getAllDisplays().map(d => d.workArea),
     cursor: screen.getCursorScreenPoint(),
     remindTarget: lastRemindTarget,
-    trayBounds: tray ? tray.getBounds() : null
+    trayBounds: tray ? tray.getBounds() : null,
+    binding: (() => { const b = detectBinding(); return { type: b.type, label: b.label, detail: b.detail, manual: b.manual, desktop: b.desktop, cli: b.cli }; })()
   }));
   // 调试用：测试时屏蔽用户鼠标干扰（窗口变点击穿透）
   ipcMain.handle('pet-debug-ignore-mouse', (_e, flag) => {

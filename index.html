@@ -168,9 +168,9 @@
 if (!window.petAPI) {
   window.petAPI = {
     step: () => {}, dragStart: () => {}, dragEnd: () => {}, dragTo: () => {}, resize: () => {},
-    openTerminal: () => {}, openSession: () => {}, setIgnoreMouse: () => {},
+    openTerminal: () => {}, openSession: () => {}, setIgnoreMouse: () => {}, showMenu: () => {},
     onScale: () => {}, onCursor: () => {}, onMode: () => {}, onAgentState: () => {},
-    onToast: () => {}, onSuperRemind: () => {}, remindSuppress: () => {}
+    onBinding: () => {}, onToast: () => {}, onSuperRemind: () => {}, remindSuppress: () => {}
   };
 }
 
@@ -734,7 +734,8 @@ window.addEventListener('pointerleave', () => {
 
 // 只有在小球本体或气泡上按下才响应，绝不能让整个透明窗口拦截全局点击！
 document.body.addEventListener('pointerdown', e => {
-  if (e.button !== 0) return; // 只响应左键：右键只开菜单
+  // 右键：立即解除穿透，确保随后的 contextmenu 事件能被捕获
+  if (e.button !== 0) { setMouseIgnoreState(false); return; }
   // 坚决拦截：必须点击在小球或气泡内部，透明区域绝不捕获鼠标
   if (!e.target.closest('#orb') && !e.target.closest('#bubble')) return;
 
@@ -851,7 +852,13 @@ window.addEventListener('pointerup', e => onPointerEnd(e));
 window.addEventListener('pointercancel', e => onPointerEnd(e));
 window.addEventListener('blur', () => onPointerEnd());
 orb.addEventListener('lostpointercapture', () => onPointerEnd());
-window.addEventListener('contextmenu', () => onPointerEnd());
+// 右键弹菜单：原生 context-menu 在透明转发窗下不可靠，渲染层兜底直接走 IPC
+window.addEventListener('contextmenu', (e) => {
+  e.preventDefault();
+  onPointerEnd(); // 右键打断可能进行中的拖拽
+  setMouseIgnoreState(false); // 强制接收鼠标，防止下次右键又被穿透吞掉
+  if (petAPI.showMenu) petAPI.showMenu();
+});
 document.addEventListener('visibilitychange', () => { if (document.hidden) onPointerEnd(); });
 
 /* ---------- 主进程通报（装 Ghostty 进度等）；clear 收掉常驻气泡 ---------- */
@@ -859,13 +866,15 @@ petAPI.onToast(p => {
   if (p.clear) { bubble.classList.remove('show', 'clickable'); return; }
   p.sticky ? saySticky(p.text) : say(p.text, 3000);
 });
+let currentBindingLabel = ''; // 主进程通报的当前绑定目标，双击气泡据此显示
+petAPI.onBinding((p) => { currentBindingLabel = p.label || ''; });
 orb.addEventListener('dblclick', () => openKimiTerm()); // 原生双击作为双重保险备份
 let lastOpenTermTime = 0;
 function openKimiTerm() {
   const now = performance.now();
   if (now - lastOpenTermTime < 800) return; // 800ms 防抖，杜绝重复触发
   lastOpenTermTime = now;
-  say('唤醒 Kimi Code… 🚀', 1200);
+  say(`唤醒 ${currentBindingLabel || 'Kimi Code'}… 🚀`, 1200);
   petAPI.openTerminal();
 }
 function openSessionTerm(p) { petAPI.openSession(p); }

@@ -14,8 +14,10 @@ contextBridge.exposeInMainWorld('petAPI', {
   setIgnoreMouse: (ignore) => ipcRenderer.send('pet-set-ignore-mouse', ignore),
   // 滚轮调节大小（dy 正负决定方向，ax/ay 为鼠标视口坐标，vw/vh 为视口宽高）
   resize: (payload) => ipcRenderer.send('pet-resize', payload),
-  // 双击：打开一个 Kimi Code 终端
+  // 双击：按检测结果打开 Kimi（桌面端 / CLI 终端）
   openTerminal: () => ipcRenderer.send('pet-open-terminal'),
+  // 右键弹菜单（透明窗下原生 context-menu 不可靠时的兜底通道）
+  showMenu: () => ipcRenderer.send('pet-show-menu'),
   // 点指示点：打开对应会话（Ghostty 里 kimi --session 恢复）
   openSession: (payload) => ipcRenderer.send('pet-open-session', payload),
   // 主进程通报当前缩放倍数（气泡反向补偿用）
@@ -37,6 +39,8 @@ contextBridge.exposeInMainWorld('petAPI', {
   debugResetAgent: () => ipcRenderer.invoke('pet-debug-reset-agent'),
   // 调试用：切换某会话的忽略状态
   debugIgnoreSession: (id) => ipcRenderer.invoke('pet-debug-ignore-session', id),
+  // 主进程通报当前绑定的 Kimi 目标（desktop / terminal / none）
+  onBinding: (cb) => ipcRenderer.on('pet-binding', (_e, p) => cb(p)),
   // 主进程气泡通报（装终端进度等；sticky 时气泡常驻等用户点掉）
   onToast: (cb) => ipcRenderer.on('pet-toast', (_e, p) => cb(p)),
   // 超强提醒开关：permission/ask 超时没人理，宠物闪现到光标旁上蹿下跳
